@@ -29,13 +29,22 @@ type atomicInt64Limiter struct {
 	//lint:ignore U1000 Padding is unused but it is crucial to maintain performance
 	// of this rate limiter in case of collocation with other frequently accessed memory.
 	prepadding [64]byte // cache line size = 64; created to avoid false sharing.
-	state      int64    // unix nanoseconds of the next permissions issue.
+	state      int64    // unix nanoseconds of the next permissions issue (see start).
 	//lint:ignore U1000 like prepadding.
 	postpadding [56]byte // cache line size - state size = 64 - 8; created to avoid false sharing.
 
 	perRequest time.Duration
 	maxSlack   time.Duration
 	clock      Clock
+
+	// start and startNano anchor the int64 timeline. Take measures now as
+	// startNano + clock.Now().Sub(start) instead of clock.Now().UnixNano().
+	// Sub uses the monotonic clock reading when both times have one, so a
+	// wall clock step (NTP, VM resume, settimeofday) does not move now.
+	// For a clock without monotonic readings (e.g. a mock) the value is the
+	// same as UnixNano.
+	start     time.Time
+	startNano int64
 }
 
 // newAtomicBased returns a new atomic based limiter.
@@ -49,6 +58,8 @@ func newAtomicInt64Based(rate int, opts ...Option) *atomicInt64Limiter {
 		maxSlack:   time.Duration(config.slack) * perRequest,
 		clock:      config.clock,
 	}
+	l.start = l.clock.Now()
+	l.startNano = l.start.UnixNano()
 	atomic.StoreInt64(&l.state, 0)
 	return l
 }
@@ -61,7 +72,7 @@ func (t *atomicInt64Limiter) Take() time.Time {
 		now                          int64
 	)
 	for {
-		now = t.clock.Now().UnixNano()
+		now = t.startNano + int64(t.clock.Now().Sub(t.start))
 		timeOfNextPermissionIssue := atomic.LoadInt64(&t.state)
 
 		switch {
