@@ -16,8 +16,7 @@ jobs:
       - uses: actions/checkout@v4
       - uses: actions/setup-go@v5
         with:
-          go-version-file: 'go.mod'
-          check-latest: true
+          go-version: stable
           cache-dependency-path: '**/go.sum'
       - name: Benchmark
         run: make bench
