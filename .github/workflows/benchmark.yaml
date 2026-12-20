@@ -8,6 +8,11 @@ on:
 permissions:
   contents: read
 
+# A full run takes hours; only keep the newest one.
+concurrency:
+  group: benchmark
+  cancel-in-progress: true
+
 jobs:
   test:
     name: Benchmark
