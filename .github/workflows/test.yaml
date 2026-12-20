@@ -32,18 +32,18 @@ jobs:
         run: go mod download
 
       - name: Lint
-        if: matrix.latest
+        if: matrix.go == 'stable'
         run: make lint
 
       - name: Test
         run: make test
 
       - name: Make coverage
-        if: matrix.latest
+        if: matrix.go == 'stable'
         run: make cover
           
       - name: Upload coverage to codecov.io
-        if: matrix.latest
+        if: matrix.go == 'stable'
         uses: codecov/codecov-action@v4
         env:
           CODECOV_TOKEN: ${{ secrets.CODECOV_TOKEN }}
