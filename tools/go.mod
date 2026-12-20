@@ -4,7 +4,6 @@ go 1.26.0
 
 require (
 	github.com/storozhukBM/benchart v1.0.0
-	golang.org/x/lint v0.0.0-20210508222113-6edffad5e616
 	golang.org/x/perf v0.0.0-20240404204407-f3e401e020e4
 	honnef.co/go/tools v0.8.2
 )

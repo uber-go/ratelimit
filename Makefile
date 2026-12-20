@@ -19,9 +19,6 @@ bin/benchstat: tools/go.mod
 bin/benchart: tools/go.mod
 	@cd tools && go install github.com/storozhukBM/benchart
 
-bin/golint: tools/go.mod
-	@cd tools && go install golang.org/x/lint/golint
-
 bin/staticcheck: tools/go.mod
 	@cd tools && go install honnef.co/go/tools/cmd/staticcheck
 
@@ -40,12 +37,8 @@ gofmt:
 	@gofmt -e -s -l $(GO_FILES) > $(FMT_LOG) || true
 	@[ ! -s "$(FMT_LOG)" ] || (echo "gofmt failed:" | cat - $(FMT_LOG) && false)
 
-.PHONY: golint
-golint: bin/golint
-	@$(GOBIN)/golint -set_exit_status ./...
-
 .PHONY: lint
-lint: gofmt golint staticcheck
+lint: gofmt staticcheck
 
 .PHONY: staticcheck
 staticcheck: bin/staticcheck
