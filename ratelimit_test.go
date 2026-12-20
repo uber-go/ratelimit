@@ -1,13 +1,13 @@
 package ratelimit
 
 import (
+	"slices"
 	"sync"
 	"sync/atomic"
 	"testing"
 	"time"
 
 	"github.com/benbjohnson/clock"
-	"github.com/stretchr/testify/assert"
 )
 
 type testRunner interface {
@@ -127,7 +127,9 @@ func (r *runnerImpl) takeOnceAfter(d time.Duration, rl Limiter) {
 func (r *runnerImpl) assertCountAt(d time.Duration, count int) {
 	r.wg.Add(1)
 	r.afterFunc(d, func() {
-		assert.Equal(r.t, int32(count), r.count.Load(), "count not as expected")
+		if got := r.count.Load(); got != int32(count) {
+			r.t.Errorf("count at %v = %d, want %d", d, got, count)
+		}
 		r.wg.Done()
 	})
 }
@@ -166,7 +168,9 @@ func TestUnlimited(t *testing.T) {
 	for i := 0; i < 1000; i++ {
 		rl.Take()
 	}
-	assert.Condition(t, func() bool { return time.Since(now) < 1*time.Millisecond }, "no artificial delay")
+	if elapsed := time.Since(now); elapsed >= time.Millisecond {
+		t.Errorf("1000 takes took %v, want no artificial delay", elapsed)
+	}
 }
 
 func TestRateLimiter(t *testing.T) {
@@ -266,15 +270,14 @@ func TestInitial(t *testing.T) {
 					prev = ts
 				}
 
-				assert.Equal(t,
-					[]time.Duration{
-						0,
-						time.Millisecond * 100,
-						time.Millisecond * 100,
-					},
-					have,
-					"bad timestamps for inital takes",
-				)
+				want := []time.Duration{
+					0,
+					time.Millisecond * 100,
+					time.Millisecond * 100,
+				}
+				if !slices.Equal(have, want) {
+					t.Errorf("bad timestamps for initial takes: got %v, want %v", have, want)
+				}
 			})
 		})
 	}
