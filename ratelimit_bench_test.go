@@ -4,13 +4,12 @@ import (
 	"fmt"
 	"runtime"
 	"sync"
+	"sync/atomic"
 	"testing"
-
-	"go.uber.org/atomic"
 )
 
 func BenchmarkRateLimiter(b *testing.B) {
-	count := atomic.NewInt64(0)
+	var count atomic.Int64
 	for _, procs := range []int{1, 4, 8, 16} {
 		runtime.GOMAXPROCS(procs)
 		for name, limiter := range map[string]Limiter{
@@ -19,28 +18,28 @@ func BenchmarkRateLimiter(b *testing.B) {
 			"mutex":        newMutexBased(b.N * 1000000000000),
 		} {
 			for ng := 1; ng < 16; ng++ {
-				runner(b, name, procs, ng, limiter, count)
+				runner(b, name, procs, ng, limiter, &count)
 			}
 			for ng := 16; ng < 128; ng += 8 {
-				runner(b, name, procs, ng, limiter, count)
+				runner(b, name, procs, ng, limiter, &count)
 			}
 			for ng := 128; ng < 512; ng += 16 {
-				runner(b, name, procs, ng, limiter, count)
+				runner(b, name, procs, ng, limiter, &count)
 			}
 			for ng := 512; ng < 1024; ng += 32 {
-				runner(b, name, procs, ng, limiter, count)
+				runner(b, name, procs, ng, limiter, &count)
 			}
 			for ng := 1024; ng < 2048; ng += 64 {
-				runner(b, name, procs, ng, limiter, count)
+				runner(b, name, procs, ng, limiter, &count)
 			}
 			for ng := 2048; ng < 4096; ng += 128 {
-				runner(b, name, procs, ng, limiter, count)
+				runner(b, name, procs, ng, limiter, &count)
 			}
 			for ng := 4096; ng < 16384; ng += 512 {
-				runner(b, name, procs, ng, limiter, count)
+				runner(b, name, procs, ng, limiter, &count)
 			}
 			for ng := 16384; ng < 65536; ng += 2048 {
-				runner(b, name, procs, ng, limiter, count)
+				runner(b, name, procs, ng, limiter, &count)
 			}
 		}
 	}
@@ -52,7 +51,8 @@ func runner(b *testing.B, name string, procs int, ng int, limiter Limiter, count
 		b.ReportAllocs()
 
 		var wg sync.WaitGroup
-		trigger := atomic.NewBool(true)
+		var trigger atomic.Bool
+		trigger.Store(true)
 		n := b.N
 		batchSize := n / ng
 		if batchSize == 0 {
