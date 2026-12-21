@@ -4,13 +4,20 @@ on:
   push:
     branches:
       - main
+  workflow_dispatch:
+    inputs:
+      full:
+        description: 'Run the full sweep (about 4 hours) instead of the short one'
+        type: boolean
+        default: false
 
 permissions:
   contents: read
 
-# Only keep the newest run.
+# Only keep the newest run. Pushes and manual runs are separate groups,
+# so a push doesn't cancel a manual full sweep.
 concurrency:
-  group: benchmark
+  group: benchmark-${{ github.event_name }}
   cancel-in-progress: true
 
 jobs:
@@ -24,4 +31,9 @@ jobs:
           go-version: stable
           cache-dependency-path: '**/go.sum'
       - name: Benchmark
-        run: make bench-short
+        run: make ${{ inputs.full && 'bench' || 'bench-short' }}
+      - name: Upload results
+        uses: actions/upload-artifact@v7
+        with:
+          name: benchmark-results
+          path: stat.txt
