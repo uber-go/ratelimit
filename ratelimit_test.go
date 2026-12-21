@@ -34,7 +34,9 @@ type runnerImpl struct {
 	// It's populated automatically based on assertCountAt/afterFunc.
 	maxDuration time.Duration
 	doneCh      chan struct{}
-	wg          sync.WaitGroup
+	// wg tracks every goroutine the test starts. synctest.Test fails if the
+	// test function returns while they are still running.
+	wg sync.WaitGroup
 }
 
 func runTest(t *testing.T, fn func(testRunner)) {
@@ -75,7 +77,6 @@ func runTest(t *testing.T, fn func(testRunner)) {
 
 				fn(&r)
 				time.Sleep(r.maxDuration)
-				synctest.Wait()
 				close(r.doneCh)
 				r.wg.Wait()
 			})
@@ -90,9 +91,7 @@ func (r *runnerImpl) createLimiter(rate int, opts ...Option) Limiter {
 
 // startTaking tries to Take() on passed in limiters in a loop/goroutine.
 func (r *runnerImpl) startTaking(rls ...Limiter) {
-	r.wg.Add(1)
-	go func() {
-		defer r.wg.Done()
+	r.wg.Go(func() {
 		for {
 			for _, rl := range rls {
 				rl.Take()
@@ -104,16 +103,14 @@ func (r *runnerImpl) startTaking(rls ...Limiter) {
 			default:
 			}
 		}
-	}()
+	})
 }
 
 // takeOnceAfter attempts to Take at a specific time.
 func (r *runnerImpl) takeOnceAfter(d time.Duration, rl Limiter) {
-	r.wg.Add(1)
 	r.afterFunc(d, func() {
 		rl.Take()
 		r.count.Add(1)
-		r.wg.Done()
 	})
 }
 
@@ -122,12 +119,10 @@ func (r *runnerImpl) takeOnceAfter(d time.Duration, rl Limiter) {
 // It checks 1ns before d: a Take scheduled exactly at d would race with the
 // check, since synctest wakes goroutines due at the same instant in any order.
 func (r *runnerImpl) assertCountAt(d time.Duration, count int) {
-	r.wg.Add(1)
 	r.afterFunc(d-time.Nanosecond, func() {
 		if got := r.count.Load(); got != int32(count) {
 			r.t.Errorf("count at %v = %d, want %d", d, got, count)
 		}
-		r.wg.Done()
 	})
 }
 
@@ -137,14 +132,10 @@ func (r *runnerImpl) afterFunc(d time.Duration, fn func()) {
 		r.maxDuration = d
 	}
 
-	go func() {
-		select {
-		case <-r.doneCh:
-			return
-		case <-time.After(d):
-		}
+	r.wg.Go(func() {
+		time.Sleep(d)
 		fn()
-	}()
+	})
 }
 
 func TestUnlimited(t *testing.T) {
