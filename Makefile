@@ -7,7 +7,7 @@ GO_FILES := $(shell \
 
 .PHONY: bench
 bench: bin/benchstat
-	go test -timeout 3h -count=5 -run=xxx -bench=BenchmarkRateLimiter ./... | tee stat.txt
+	go test -timeout 5h -count=5 -run=xxx -bench=BenchmarkRateLimiter ./... | tee stat.txt
 	@$(GOBIN)/benchstat stat.txt
 
 # A few minutes instead of hours: fewer GOMAXPROCS and goroutine counts.
