@@ -52,14 +52,14 @@ func newMutexBased(rate int, opts ...Option) *mutexLimiter {
 // Take calls is on average per/rate.
 func (t *mutexLimiter) Take() time.Time {
 	t.Lock()
-	defer t.Unlock()
 
 	now := t.clock.Now()
 
 	// If this is our first request, then we allow it.
 	if t.last.IsZero() {
 		t.last = now
-		return t.last
+		t.Unlock()
+		return now
 	}
 
 	// sleepFor calculates how much time we should sleep based on
@@ -75,14 +75,22 @@ func (t *mutexLimiter) Take() time.Time {
 		t.sleepFor = t.maxSlack
 	}
 
-	// If sleepFor is positive, then we should sleep now.
+	// If sleepFor is positive, reserve the slot at now+sleepFor and sleep
+	// until then. The sleep happens after unlocking, so other callers can
+	// reserve the slots after ours instead of waiting on the lock.
+	var sleepFor time.Duration
 	if t.sleepFor > 0 {
-		t.clock.Sleep(t.sleepFor)
+		sleepFor = t.sleepFor
 		t.last = now.Add(t.sleepFor)
 		t.sleepFor = 0
 	} else {
 		t.last = now
 	}
+	last := t.last
+	t.Unlock()
 
-	return t.last
+	if sleepFor > 0 {
+		t.clock.Sleep(sleepFor)
+	}
+	return last
 }
