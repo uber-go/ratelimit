@@ -223,7 +223,6 @@ func TestPer(t *testing.T) {
 	})
 }
 
-// TestInitial verifies that the initial sequence is scheduled as expected.
 // A fixed clock lets us inspect the issue times reserved by concurrent
 // callers without relying on scheduling or real sleeps.
 type fixedClock struct{ now time.Time }
@@ -254,6 +253,7 @@ func TestTakeAtUnixEpoch(t *testing.T) {
 	}
 }
 
+// TestInitial verifies that the initial sequence is scheduled as expected.
 func TestInitial(t *testing.T) {
 	t.Parallel()
 	tests := []struct {
