@@ -1,3 +1,5 @@
+//go:build go1.25
+
 package ratelimit
 
 import (
@@ -5,9 +7,8 @@ import (
 	"sync"
 	"sync/atomic"
 	"testing"
+	"testing/synctest"
 	"time"
-
-	"github.com/benbjohnson/clock"
 )
 
 type testRunner interface {
@@ -17,20 +18,16 @@ type testRunner interface {
 	takeOnceAfter(time.Duration, Limiter)
 	// startTaking tries to Take() on passed in limiters in a loop/goroutine.
 	startTaking(rls ...Limiter)
-	// assertCountAt asserts the limiters have Taken() a number of times at the given time.
-	// It's a thin wrapper around afterFunc to reduce boilerplate code.
+	// assertCountAt asserts the limiters have Taken() a number of times
+	// before the given time.
 	assertCountAt(d time.Duration, count int)
 	// afterFunc executes a func at a given time.
-	// not using clock.AfterFunc because andres-erbsen/clock misses a nap there.
 	afterFunc(d time.Duration, fn func())
-	// some tests want raw access to the clock.
-	getClock() *clock.Mock
 }
 
 type runnerImpl struct {
 	t *testing.T
 
-	clock       *clock.Mock
 	constructor func(int, ...Option) Limiter
 	count       atomic.Int32
 	// maxDuration is the time we need to move into the future for a test.
@@ -67,38 +64,35 @@ func runTest(t *testing.T, fn func(testRunner)) {
 
 	for _, tt := range impls {
 		t.Run(tt.name, func(t *testing.T) {
-			// Set a non-default time.Time since some limiters (int64 in particular) use
-			// the default value as "non-initialized" state.
-			clockMock := clock.NewMock()
-			clockMock.Set(time.Now())
-			r := runnerImpl{
-				t:           t,
-				clock:       clockMock,
-				constructor: tt.constructor,
-				doneCh:      make(chan struct{}),
-			}
-			defer close(r.doneCh)
-			defer r.wg.Wait()
+			// Inside the bubble, time is fake: it only advances when every
+			// goroutine is blocked, so the limiters can use the real clock.
+			synctest.Test(t, func(t *testing.T) {
+				r := runnerImpl{
+					t:           t,
+					constructor: tt.constructor,
+					doneCh:      make(chan struct{}),
+				}
 
-			fn(&r)
-			r.clock.Add(r.maxDuration)
+				fn(&r)
+				time.Sleep(r.maxDuration)
+				synctest.Wait()
+				close(r.doneCh)
+				r.wg.Wait()
+			})
 		})
 	}
 }
 
 // createLimiter builds a limiter with given options.
 func (r *runnerImpl) createLimiter(rate int, opts ...Option) Limiter {
-	opts = append(opts, WithClock(r.clock))
 	return r.constructor(rate, opts...)
-}
-
-func (r *runnerImpl) getClock() *clock.Mock {
-	return r.clock
 }
 
 // startTaking tries to Take() on passed in limiters in a loop/goroutine.
 func (r *runnerImpl) startTaking(rls ...Limiter) {
-	r.goWait(func() {
+	r.wg.Add(1)
+	go func() {
+		defer r.wg.Done()
 		for {
 			for _, rl := range rls {
 				rl.Take()
@@ -110,7 +104,7 @@ func (r *runnerImpl) startTaking(rls ...Limiter) {
 			default:
 			}
 		}
-	})
+	}()
 }
 
 // takeOnceAfter attempts to Take at a specific time.
@@ -123,10 +117,13 @@ func (r *runnerImpl) takeOnceAfter(d time.Duration, rl Limiter) {
 	})
 }
 
-// assertCountAt asserts the limiters have Taken() a number of times at a given time.
+// assertCountAt asserts the limiters have Taken() a number of times before a given time.
+//
+// It checks 1ns before d: a Take scheduled exactly at d would race with the
+// check, since synctest wakes goroutines due at the same instant in any order.
 func (r *runnerImpl) assertCountAt(d time.Duration, count int) {
 	r.wg.Add(1)
-	r.afterFunc(d, func() {
+	r.afterFunc(d-time.Nanosecond, func() {
 		if got := r.count.Load(); got != int32(count) {
 			r.t.Errorf("count at %v = %d, want %d", d, got, count)
 		}
@@ -140,25 +137,14 @@ func (r *runnerImpl) afterFunc(d time.Duration, fn func()) {
 		r.maxDuration = d
 	}
 
-	r.goWait(func() {
+	go func() {
 		select {
 		case <-r.doneCh:
 			return
-		case <-r.clock.After(d):
+		case <-time.After(d):
 		}
 		fn()
-	})
-}
-
-// goWait runs a function in a goroutine and makes sure the goroutine was scheduled.
-func (r *runnerImpl) goWait(fn func()) {
-	wg := sync.WaitGroup{}
-	wg.Add(1)
-	go func() {
-		wg.Done()
-		fn()
 	}()
-	wg.Wait()
 }
 
 func TestUnlimited(t *testing.T) {
@@ -245,24 +231,17 @@ func TestInitial(t *testing.T) {
 				rl := r.createLimiter(10, tt.opts...)
 
 				var (
-					clk  = r.getClock()
-					prev = clk.Now()
+					prev = time.Now()
 
 					results = make(chan time.Time)
 					have    []time.Duration
-					startWg sync.WaitGroup
 				)
-				startWg.Add(3)
 
 				for i := 0; i < 3; i++ {
 					go func() {
-						startWg.Done()
 						results <- rl.Take()
 					}()
 				}
-
-				startWg.Wait()
-				clk.Add(time.Second)
 
 				for i := 0; i < 3; i++ {
 					ts := <-results
