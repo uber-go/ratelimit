@@ -10,6 +10,12 @@ bench: bin/benchstat
 	go test -timeout 3h -count=5 -run=xxx -bench=BenchmarkRateLimiter ./... | tee stat.txt
 	@$(GOBIN)/benchstat stat.txt
 
+# A few minutes instead of hours: fewer GOMAXPROCS and goroutine counts.
+.PHONY: bench-short
+bench-short: bin/benchstat
+	go test -short -count=6 -run=xxx -bench=BenchmarkRateLimiter ./... | tee stat.txt
+	@$(GOBIN)/benchstat stat.txt
+
 bin/benchstat: tools/go.mod
 	@cd tools && go install golang.org/x/perf/cmd/benchstat
 

@@ -10,13 +10,23 @@ import (
 
 func BenchmarkRateLimiter(b *testing.B) {
 	var count atomic.Int64
-	for _, procs := range []int{1, 4, 8, 16} {
+	procsList := []int{1, 4, 8, 16}
+	if testing.Short() {
+		procsList = []int{1, 4}
+	}
+	for _, procs := range procsList {
 		runtime.GOMAXPROCS(procs)
 		for name, limiter := range map[string]Limiter{
 			"atomic":       newAtomicBased(b.N * 1000000000000),
 			"atomic_int64": newAtomicInt64Based(b.N * 1000000000000),
 			"mutex":        newMutexBased(b.N * 1000000000000),
 		} {
+			if testing.Short() {
+				for _, ng := range []int{1, 16, 256, 4096} {
+					runner(b, name, procs, ng, limiter, &count)
+				}
+				continue
+			}
 			for ng := 1; ng < 16; ng++ {
 				runner(b, name, procs, ng, limiter, &count)
 			}
