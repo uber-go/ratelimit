@@ -21,9 +21,13 @@
 package ratelimit // import "go.uber.org/ratelimit"
 
 import (
+	"math"
 	"sync/atomic"
 	"time"
 )
+
+// Zero is a valid issue time for clocks starting at the Unix epoch.
+const uninitializedTime = math.MinInt64
 
 type atomicInt64Limiter struct {
 	//lint:ignore U1000 Padding is unused but it is crucial to maintain performance
@@ -49,7 +53,7 @@ func newAtomicInt64Based(rate int, opts ...Option) *atomicInt64Limiter {
 		maxSlack:   time.Duration(config.slack) * perRequest,
 		clock:      config.clock,
 	}
-	atomic.StoreInt64(&l.state, 0)
+	atomic.StoreInt64(&l.state, uninitializedTime)
 	return l
 }
 
@@ -65,7 +69,7 @@ func (t *atomicInt64Limiter) Take() time.Time {
 		timeOfNextPermissionIssue := atomic.LoadInt64(&t.state)
 
 		switch {
-		case timeOfNextPermissionIssue == 0 || (t.maxSlack == 0 && now-timeOfNextPermissionIssue > int64(t.perRequest)):
+		case timeOfNextPermissionIssue == uninitializedTime || (t.maxSlack == 0 && now-timeOfNextPermissionIssue > int64(t.perRequest)):
 			// if this is our first call or t.maxSlack == 0 we need to shrink issue time to now
 			newTimeOfNextPermissionIssue = now
 		case t.maxSlack > 0 && now-timeOfNextPermissionIssue > int64(t.maxSlack)+int64(t.perRequest):
