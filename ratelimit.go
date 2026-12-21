@@ -27,8 +27,6 @@ package ratelimit // import "go.uber.org/ratelimit"
 
 import (
 	"time"
-
-	"github.com/benbjohnson/clock"
 )
 
 // Note: This file is inspired by:
@@ -55,6 +53,12 @@ type Clock interface {
 	Sleep(time.Duration)
 }
 
+// realClock is the default Clock, backed by the time package.
+type realClock struct{}
+
+func (realClock) Now() time.Time        { return time.Now() }
+func (realClock) Sleep(d time.Duration) { time.Sleep(d) }
+
 // config configures a limiter.
 type config struct {
 	clock Clock
@@ -70,7 +74,7 @@ func New(rate int, opts ...Option) Limiter {
 // buildConfig combines defaults with options.
 func buildConfig(opts []Option) config {
 	c := config{
-		clock: clock.New(),
+		clock: realClock{},
 		slack: 10,
 		per:   time.Second,
 	}
