@@ -224,6 +224,36 @@ func TestPer(t *testing.T) {
 }
 
 // TestInitial verifies that the initial sequence is scheduled as expected.
+// A fixed clock lets us inspect the issue times reserved by concurrent
+// callers without relying on scheduling or real sleeps.
+type fixedClock struct{ now time.Time }
+
+func (c fixedClock) Now() time.Time    { return c.now }
+func (fixedClock) Sleep(time.Duration) {}
+
+func TestTakeAtUnixEpoch(t *testing.T) {
+	for _, start := range []int64{0, -1} {
+		clk := fixedClock{time.Unix(start, 0)}
+		rl := New(1, WithClock(clk), WithoutSlack)
+		const calls = 16
+		times := make(chan int64, calls)
+		for i := 0; i < calls; i++ {
+			go func() { times <- rl.Take().UnixNano() }()
+		}
+		got := make([]int64, calls)
+		for i := range got {
+			got[i] = <-times
+		}
+		slices.Sort(got)
+		for i, ts := range got {
+			want := clk.now.Add(time.Duration(i) * time.Second).UnixNano()
+			if ts != want {
+				t.Fatalf("start %d, reservation %d: got %d, want %d", start, i, ts, want)
+			}
+		}
+	}
+}
+
 func TestInitial(t *testing.T) {
 	t.Parallel()
 	tests := []struct {
