@@ -8,7 +8,7 @@ on:
 permissions:
   contents: read
 
-# A full run takes hours; only keep the newest one.
+# Only keep the newest run.
 concurrency:
   group: benchmark
   cancel-in-progress: true
@@ -24,4 +24,4 @@ jobs:
           go-version: stable
           cache-dependency-path: '**/go.sum'
       - name: Benchmark
-        run: make bench
+        run: make bench-short
