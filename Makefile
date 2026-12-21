@@ -6,18 +6,12 @@ GO_FILES := $(shell \
 	-o -name '*.go' -print | cut -b3-)
 
 .PHONY: bench
-bench: bin/benchstat bin/benchart
+bench: bin/benchstat
 	go test -timeout 3h -count=5 -run=xxx -bench=BenchmarkRateLimiter ./... | tee stat.txt
 	@$(GOBIN)/benchstat stat.txt
-	@$(GOBIN)/benchstat -csv stat.txt > stat.csv
-	@$(GOBIN)/benchart 'RateLimiter;xAxisType=log' stat.csv stat.html
-	@open stat.html
 
 bin/benchstat: tools/go.mod
 	@cd tools && go install golang.org/x/perf/cmd/benchstat
-
-bin/benchart: tools/go.mod
-	@cd tools && go install github.com/storozhukBM/benchart
 
 bin/staticcheck: tools/go.mod
 	@cd tools && go install honnef.co/go/tools/cmd/staticcheck
